@@ -7,6 +7,42 @@ export type Update = { date: string; kind: UpdateKind; title: string; body: stri
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-03",
+    kind: "Changed",
+    title: "Voided contractors leave Open items",
+    body: "If a contractor's Roster (SoT) status is Voided, their requests leave Open items right away and are marked Void in the request tabs too, so the Sheet matches. This happens when you set Voided in the Roster or their profile, and on page load for anyone already Voided. If the same person has another SoT row that isn't Voided, nothing changes.",
+  },
+  {
+    date: "2026-11-26",
+    kind: "New",
+    title: "Onboarding fills in the SoT status",
+    body: "New contractors land in the SoT with an empty Status, so they didn't show in the Roster's Onboarding tab. Now, as soon as you tick a step on someone's onboarding checklist, their SoT Status is set to Onboarding. It only fills an empty Status and never changes one that's already set. Each fill is listed in the automation log.",
+  },
+  {
+    date: "2026-11-26",
+    kind: "Fixed",
+    title: "Fewer \"couldn't load\" errors",
+    body: "With a few tabs open, Hojicha could hit Google's limit of 60 Sheet reads a minute, and parts of a profile showed \"couldn't load\". Each refresh now reads the whole Sheet in one go instead of about a dozen separate reads, so this shouldn't come up anymore.",
+  },
+  {
+    date: "2026-11-26",
+    kind: "Fixed",
+    title: "Names with full-width brackets match",
+    body: "Names typed on a Chinese, Japanese or Korean keyboard, like \"Wai Lam Chan（Will）\", now match the same name written with normal brackets. Extra spaces around brackets don't matter either.",
+  },
+  {
+    date: "2026-11-26",
+    kind: "New",
+    title: "Combine two names into one profile",
+    body: "If the same person shows up under two names (say a nickname on an extension form), open their profile and click \"Combine with another name\". Pick the other name and which name to keep, then click \"Confirm combine\". Their forms, requests and end dates then show as one profile, and approving an extension or offboarding updates the right SoT end date. The profile lists every other name a person is filed under as \"Also filed as\". Click Separate next to one to undo a combine (names linked by People Ops in the code, like Wai Lam Chan, have no Separate button). Names that are already linked don't appear in the picker. The contractor Sheet isn't changed: combines are saved in the POps Automation Log. The profile also flags when the latest extension or offboarding date differs from the SoT end date.",
+  },
+  {
+    date: "2026-11-26",
+    kind: "New",
+    title: "Sort the Roster",
+    body: "Click a column header in the Roster (Name, Region, Manager, Approver, Start, End, Row) to sort by it. Click again to reverse. Empty values stay at the bottom. Row is the Sheet's own order, which is still the default.",
+  },
+  {
     date: "2026-11-16",
     kind: "New",
     title: "Hide the sidebar",

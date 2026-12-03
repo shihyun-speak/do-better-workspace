@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { DashboardData, RequestEntry, RequestSource, SotEntry } from "@/lib/parsers";
+import { hideLinkedDuplicates } from "@/lib/parsers";
 import type { StepState } from "@/lib/steps";
 import { canonicalName, formatCountry } from "@/lib/owners";
 import { parseDate, workingDaysUntil } from "@/lib/dates";
@@ -288,7 +289,7 @@ export default function OpenItems({
   const filed = new Set(
     [...data.extension, ...data.offboarding].filter((r) => isOpen(r)).map((r) => canonicalName(r.name)),
   );
-  const undecided: SotEntry[] = data.sot
+  const undecided: SotEntry[] = hideLinkedDuplicates(data.sot)
     .filter((p) => p.lifecycle === "ending_soon" && inRegion(p.owner, region) && !filed.has(canonicalName(p.name)))
     .sort((a, b) => (a.endDate || "").localeCompare(b.endDate || ""));
 
@@ -345,7 +346,7 @@ export default function OpenItems({
   // Plus the contract end of everyone still active in SoT (not Ended / Void),
   // unless an open extension or offboarding already puts them on the calendar.
   const INACTIVE = new Set(["ended", "void", "voided"]);
-  const sotEvents: CalEvent[] = data.sot
+  const sotEvents: CalEvent[] = hideLinkedDuplicates(data.sot)
     .filter((p) => !INACTIVE.has((p.rawStatus || "").trim().toLowerCase()) && inRegion(p.owner, region) && !filed.has(canonicalName(p.name)))
     .flatMap((p) => {
       const d = parseDate(p.endDate);

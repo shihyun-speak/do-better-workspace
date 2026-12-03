@@ -35,8 +35,13 @@ export type LogEntry = {
 
 export async function appendLog(
   entries: Omit<LogEntry, "timestamp">[],
+  { strict = false }: { strict?: boolean } = {},
 ): Promise<void> {
-  if (!activityLogEnabled() || entries.length === 0) return;
+  if (!activityLogEnabled()) {
+    if (strict) throw new Error("The automation log is switched off");
+    return;
+  }
+  if (entries.length === 0) return;
   const now = new Date().toISOString();
   try {
     const token = await getAccessToken("write");
@@ -63,9 +68,11 @@ export async function appendLog(
       }),
     });
     if (!res.ok) {
-      console.error(`Activity log append failed: ${res.status} ${await res.text()}`);
+      throw new Error(`Activity log append failed: ${res.status} ${await res.text()}`);
     }
   } catch (err) {
+    // strict callers (profile combines) store data here, so they need to know.
+    if (strict) throw err;
     console.error("Activity log append failed:", err);
   }
 }

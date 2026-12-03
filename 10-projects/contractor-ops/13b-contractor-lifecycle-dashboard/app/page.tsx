@@ -40,6 +40,7 @@ export default async function HomePage() {
           stepsError={stepsError}
           defaultRegion={defaultRegionFor(session?.user?.email)}
           viewerEmail={session?.user?.email || ""}
+          build={process.env.VERCEL_DEPLOYMENT_ID || ""}
         />
       ) : (
         <main className="main">

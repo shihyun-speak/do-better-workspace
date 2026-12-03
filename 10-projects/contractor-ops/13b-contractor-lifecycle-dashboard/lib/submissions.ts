@@ -1,5 +1,6 @@
 import { readRange } from "./sheets";
 import { canonicalName } from "./owners";
+import { loadCombines } from "./aliases";
 import { isoDate, parseDate } from "./dates";
 import type { RequestSource } from "./parsers";
 
@@ -36,7 +37,7 @@ export type Submission = {
 };
 
 export async function loadSubmissions(name: string): Promise<Submission[]> {
-  const rows = await readRange("'Form Responses'!A1:AZ");
+  const [rows] = await Promise.all([readRange("'Form Responses'!A1:AZ"), loadCombines()]);
   if (rows.length < 2) return [];
   const headers = rows[0];
   const target = canonicalName(name);

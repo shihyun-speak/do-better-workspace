@@ -1,5 +1,5 @@
 import type { RequestEntry, RequestSource } from "./parsers";
-import { canonicalName } from "./owners";
+import { keyName } from "./owners";
 
 /**
  * Action plan per request type, agreed with Shihyun 2026-10-27. Each type is
@@ -134,5 +134,5 @@ export function stepsFor(r: RequestEntry, saved?: Record<string, boolean>): Plan
  */
 export function requestKey(r: RequestEntry): string {
   const when = r.requestedAt || `row${r.rowIndex}`;
-  return `${r.source}:${canonicalName(r.name)}:${when}`;
+  return `${r.source}:${keyName(r.name)}:${when}`;
 }

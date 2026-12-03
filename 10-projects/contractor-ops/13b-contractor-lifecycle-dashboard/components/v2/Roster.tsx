@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import type { DashboardData, SotEntry } from "@/lib/parsers";
+import { hideLinkedDuplicates } from "@/lib/parsers";
 import { parseDate, workingDaysUntil } from "@/lib/dates";
 import { inRegion, type Region } from "@/lib/regions";
 import { STATUS_OPTIONS, sotStatusSideEffect } from "@/lib/statuses";
@@ -10,7 +11,9 @@ import StatusSelect from "./StatusSelect";
 
 // Roster: the SoT tab as-is. One tab per value of the Status column exactly
 // as the Sheet has it (no auto-derived "Ending Soon" / "Expired"), in sheet
-// row order. The Status dropdown writes SoT col H, same as the Sheet's own.
+// row order unless a column header is clicked to sort. The Status dropdown writes SoT col H, same as the Sheet's own.
+
+type SortCol = "row" | "name" | "region" | "manager" | "approver" | "start" | "end";
 
 const INACTIVE = new Set(["ended", "void", "voided"]);
 // Group order; any other value the Sheet has is listed after these.
@@ -42,7 +45,9 @@ export default function Roster({
   onStatus: (p: SotEntry, status: string) => Promise<boolean>;
 }) {
   const key = (p: SotEntry) => statusOf(p).trim().toLowerCase();
-  const people = data.sot.filter((p) => inRegion(p.owner, region));
+  const inView = data.sot.filter((p) => inRegion(p.owner, region));
+  const people = hideLinkedDuplicates(inView);
+  const hidden = inView.length - people.length;
   const groups = new Map<string, SotEntry[]>();
   for (const p of [...people].sort((a, b) => a.rowIndex - b.rowIndex)) {
     groups.set(key(p), [...(groups.get(key(p)) || []), p]);
@@ -60,6 +65,39 @@ export default function Roster({
   const rows = (groups.get(current) || []).filter(
     (p) => !needle || [p.name, p.jobTitle, p.department, p.manager, p.approver].some((v) => v.toLowerCase().includes(needle)),
   );
+  // Sort (Shihyun, 2026-11-26): click a column header, click again to flip.
+  // Default is Sheet row order. Blank values always sink to the bottom.
+  const [sort, setSort] = useState<{ col: SortCol; dir: 1 | -1 }>({ col: "row", dir: 1 });
+  const sortVal = (p: SotEntry, col: SortCol): string | number | null => {
+    switch (col) {
+      case "name": return p.name.trim().toLowerCase() || null;
+      case "region": return `${p.owner} ${p.country || ""}`.trim().toLowerCase() || null;
+      case "manager": return (p.manager || "").trim().toLowerCase() || null;
+      case "approver": return (p.approver || "").trim().toLowerCase() || null;
+      case "start": return parseDate(p.startDate)?.getTime() ?? null;
+      case "end": return parseDate(p.endDate)?.getTime() ?? null;
+      default: return p.rowIndex;
+    }
+  };
+  const sorted = [...rows].sort((a, b) => {
+    const x = sortVal(a, sort.col);
+    const y = sortVal(b, sort.col);
+    if (x === null || y === null) return x === y ? a.rowIndex - b.rowIndex : x === null ? 1 : -1;
+    const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
+    return c * sort.dir || a.rowIndex - b.rowIndex;
+  });
+  const th = (col: SortCol, label: string, className?: string) => (
+    <th className={className} aria-sort={sort.col === col ? (sort.dir === 1 ? "ascending" : "descending") : "none"}>
+      <button
+        type="button"
+        className="sortbtn"
+        onClick={() => setSort((s) => (s.col === col ? { col, dir: s.dir === 1 ? -1 : 1 } : { col, dir: 1 }))}
+      >
+        {label}
+        <span className="sortarrow" aria-hidden="true">{sort.col === col ? (sort.dir === 1 ? "↑" : "↓") : ""}</span>
+      </button>
+    </th>
+  );
   const regionLabel = region === "all" ? "All regions" : region === "apac" ? "APAC" : "US + RoW";
 
   return (
@@ -67,7 +105,10 @@ export default function Roster({
       <div className="pagehead">
         <span className="preview">Preview</span>
         <h1>Roster</h1>
-        <p className="sub">{regionLabel}, straight from the [SoT] Contractor Tracker Status column</p>
+        <p className="sub">
+          {regionLabel}, straight from the [SoT] Contractor Tracker Status column
+          {hidden > 0 && `. ${hidden} duplicate row${hidden === 1 ? "" : "s"} under a linked name hidden (still in the Sheet)`}
+        </p>
       </div>
       <div className="rosterbar">
         <div className="typetabs" role="tablist">
@@ -86,18 +127,18 @@ export default function Roster({
             <table className="roster">
               <thead>
                 <tr>
-                  <th>Name</th>
-                  <th>Region</th>
-                  <th>Manager</th>
-                  <th>Approver</th>
-                  <th>Start</th>
-                  <th>End</th>
+                  {th("name", "Name")}
+                  {th("region", "Region")}
+                  {th("manager", "Manager")}
+                  {th("approver", "Approver")}
+                  {th("start", "Start")}
+                  {th("end", "End")}
                   <th>Status</th>
-                  <th className="r">Row</th>
+                  {th("row", "Row", "r")}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((p) => {
+                {sorted.map((p) => {
                   const end = parseDate(p.endDate);
                   // Flag Sheet statuses that the end date no longer agrees with.
                   const lapsed = !INACTIVE.has(current) && end && workingDaysUntil(end) < 0;

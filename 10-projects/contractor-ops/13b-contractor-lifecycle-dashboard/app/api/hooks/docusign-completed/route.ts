@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { loadAll, type RequestEntry } from "@/lib/parsers";
 import { canonicalName } from "@/lib/owners";
+import { loadCombines } from "@/lib/aliases";
 import { requestKey } from "@/lib/plans";
 import { readSteps, writeStep } from "@/lib/steps";
 import { appendLog } from "@/lib/activityLog";
@@ -45,6 +46,7 @@ export async function POST(req: Request) {
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
+  await loadCombines();
   const signers = (body.signers || []).filter((s) => s.name || s.email);
   const signerEmails = new Set(signers.map((s) => (s.email || "").trim().toLowerCase()).filter(Boolean));
   const signerNames = new Set(signers.map((s) => canonicalName(s.name)).filter(Boolean));

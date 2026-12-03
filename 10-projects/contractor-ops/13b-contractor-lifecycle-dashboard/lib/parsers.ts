@@ -1,6 +1,7 @@
-import { readRange } from "./sheets";
+import { prefetchRanges, readRange } from "./sheets";
 import { parseDate, workingDaysUntil } from "./dates";
-import { canonicalName, ownerFor, type Owner } from "./owners";
+import { canonicalName, normName, ownerFor, type Owner } from "./owners";
+import { loadCombines } from "./aliases";
 
 export type SotLifecycle =
   | "active"
@@ -253,6 +254,7 @@ export function classifySot(
 }
 
 export async function loadSot(): Promise<SotEntry[]> {
+  await loadCombines();
   const [rows, countries] = await Promise.all([
     readRange("'[SoT] Contractor Tracker'!A2:H"),
     loadCountryLookup(),
@@ -548,6 +550,8 @@ export async function loadRateChange(
 
 export type DashboardData = {
   fetchedAt: string;
+  /** Profile combines from the automation log: variant -> name kept (lowercased). */
+  aliases: Record<string, string>;
   sot: SotEntry[];
   onboarding: RequestEntry[];
   extension: RequestEntry[];
@@ -599,7 +603,21 @@ export async function loadOnboardingFormExtras(): Promise<Map<string, FormExtras
   return out;
 }
 
+// Every contractor-Sheet range a full load reads, fetched in one request.
+const LOAD_ALL_RANGES = [
+  "'[SoT] Contractor Tracker'!A2:H",
+  "'Form Responses'!A:H",
+  "'Form Responses'!A:E",
+  "'Form Responses'!A1:AZ",
+  "Onboarding!A:R",
+  "Onboarding!A:O",
+  "Extension!A:F",
+  "Offboarding!A:H",
+  "'Rate Change'!A:I",
+];
+
 export async function loadAll(): Promise<DashboardData> {
+  const [aliases] = await Promise.all([loadCombines(), prefetchRanges(LOAD_ALL_RANGES)]);
   const [sot, countries, requestTimestamps, formExtras] = await Promise.all([
     loadSot(),
     loadCountryLookup(),
@@ -614,10 +632,31 @@ export async function loadAll(): Promise<DashboardData> {
   ]);
   return {
     fetchedAt: new Date().toISOString(),
+    aliases,
     sot,
     onboarding,
     extension,
     offboarding,
     rateChange,
   };
+}
+
+/**
+ * Linked duplicates hidden (Shihyun, 2026-11-26): when SoT rows under
+ * DIFFERENT spellings belong to the same person (built-in alias or a
+ * Hojicha combine, e.g. "Wai Lam Chan（Will）" next to "Wai Lam Chan"),
+ * views show only the first row in Sheet order. Rows with the exact same
+ * spelling are kept (could be a second contract). Display only: the Sheet
+ * and every write still use the real rows.
+ */
+export function hideLinkedDuplicates(sot: SotEntry[]): SotEntry[] {
+  const first = new Map<string, SotEntry>();
+  for (const p of [...sot].sort((a, b) => a.rowIndex - b.rowIndex)) {
+    const k = canonicalName(p.name);
+    if (!first.has(k)) first.set(k, p);
+  }
+  return sot.filter((p) => {
+    const f = first.get(canonicalName(p.name));
+    return !f || f === p || normName(f.name) === normName(p.name);
+  });
 }

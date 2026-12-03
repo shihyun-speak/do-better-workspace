@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DashboardData, RequestEntry, RequestSource, SotEntry } from "@/lib/parsers";
 import type { StepState } from "@/lib/steps";
 import type { Submission } from "@/lib/submissions";
-import { canonicalName, formatCountry } from "@/lib/owners";
+import { canonicalName, combinedVariantsOf, formatCountry, normName } from "@/lib/owners";
 import { parseDate, workingDaysUntil } from "@/lib/dates";
 import { PLANS, requestKey, stepsFor } from "@/lib/plans";
 import { STATUS_OPTIONS, sotSideEffect, sotStatusSideEffect } from "@/lib/statuses";
@@ -43,6 +43,7 @@ export default function Profile({
   onStatus,
   onSotStatus,
   onReopen,
+  onCombine,
   onClose,
 }: {
   name: string;
@@ -54,6 +55,7 @@ export default function Profile({
   onStatus: (r: RequestEntry, status: string) => Promise<boolean>;
   onSotStatus: (p: SotEntry, status: string) => Promise<boolean>;
   onReopen: (r: RequestEntry) => Promise<void>;
+  onCombine: (op: "combine" | "separate", from: string, into: string) => Promise<boolean>;
   onClose: () => void;
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -109,6 +111,53 @@ export default function Profile({
     return null;
   })();
   const [reopening, setReopening] = useState(false);
+
+  // Profile combines (2026-11-26): the same person under two spellings, e.g.
+  // a nickname on an extension form. Saved in the automation log only.
+  const allNames = [...data.sot, ...data.onboarding, ...data.extension, ...data.offboarding, ...data.rateChange]
+    .map((x) => (x.name || "").trim())
+    .filter(Boolean);
+  const displayOf = (lower: string) => allNames.find((n) => normName(n) === lower) || lower;
+  const shownName = sot?.name || name;
+  // Every other spelling this person has in the Sheet (built-in aliases and
+  // Hojicha combines alike). Only Hojicha combines can be separated here.
+  const separable = new Set(combinedVariantsOf(name));
+  const variants = [
+    ...new Map(
+      [...allNames.filter((n) => canonicalName(n) === key), ...[...separable].map(displayOf)]
+        .filter((n) => normName(n) !== normName(name))
+        .map((n) => [normName(n), n]),
+    ).values(),
+  ];
+  const candidates = [...new Map(allNames.filter((n) => canonicalName(n) !== key).map((n) => [canonicalName(n), n])).values()]
+    .sort((a, b) => a.localeCompare(b));
+  const inSot = (n: string) => data.sot.some((p) => canonicalName(p.name) === canonicalName(n));
+  const [combining, setCombining] = useState(false);
+  const [other, setOther] = useState("");
+  const [keepOther, setKeepOther] = useState(false);
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    setCombining(false);
+    setOther("");
+  }, [name]);
+  function pickOther(n: string) {
+    setOther(n);
+    // Keep the name that's in the SoT by default.
+    setKeepOther(!sot && inSot(n));
+  }
+
+  // End dates on file vs the SoT: an extension or offboarding that hasn't
+  // reached the SoT yet (it syncs when the request is marked Active /
+  // Completed). Shown, never written from here.
+  const sotEndIso = parseDate(sot?.endDate)?.toISOString().slice(0, 10) || null;
+  const pendingDates = (["extension", "offboarding"] as const)
+    .map((t) => {
+      const r = reqs.find((x) => x.source === t && statusOf(x).trim().toLowerCase() !== "void");
+      const d = parseDate(t === "extension" ? r?.newEndDate : r?.endDate);
+      if (!r || !d || d.toISOString().slice(0, 10) === sotEndIso) return null;
+      return { r, label: t === "extension" ? "Extension asks for" : "Offboarding last day", date: d.toISOString() };
+    })
+    .filter((x): x is { r: RequestEntry; label: string; date: string } => !!x);
 
   // The request-tab row for a submission: same type + same submission date.
   const requestFor = (type: RequestSource | null, at: string | null) =>
@@ -167,6 +216,69 @@ export default function Profile({
             )}
             <span className="sub" style={{ fontSize: 12 }}>{formatCountry(country) || "Country unknown"}</span>
           </div>
+          <div className="combine">
+            {variants.map((v) => (
+              <span key={v} className="alias">
+                Also filed as {v}
+                {separable.has(normName(v)) && <button
+                  type="button"
+                  className="btn ghost"
+                  disabled={saving}
+                  onClick={async () => {
+                    setSaving(true);
+                    await onCombine("separate", v, shownName);
+                    setSaving(false);
+                  }}
+                >
+                  Separate
+                </button>}
+              </span>
+            ))}
+            {!combining ? (
+              <button type="button" className="btn ghost" onClick={() => setCombining(true)}>
+                Combine with another name
+              </button>
+            ) : (
+              <div className="combinebox">
+                <label>
+                  <span>Same person as</span>
+                  <select value={other} onChange={(e) => pickOther(e.target.value)}>
+                    <option value="">Pick a name</option>
+                    {candidates.map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                        {inSot(n) ? " (in SoT)" : ""}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {other && (
+                  <div className="keep" role="radiogroup" aria-label="Name to keep">
+                    <span>Keep the name</span>
+                    <label><input type="radio" checked={!keepOther} onChange={() => setKeepOther(false)} /> {shownName}</label>
+                    <label><input type="radio" checked={keepOther} onChange={() => setKeepOther(true)} /> {other}</label>
+                  </div>
+                )}
+                <p className="sub">Their forms, requests and end dates show as one profile here and in the bot. The contractor Sheet isn&apos;t changed.</p>
+                <div className="combineactions">
+                  <button
+                    type="button"
+                    className="btn primary"
+                    disabled={!other || saving}
+                    onClick={async () => {
+                      setSaving(true);
+                      const ok = await onCombine("combine", keepOther ? shownName : other, keepOther ? other : shownName);
+                      setSaving(false);
+                      if (ok) setCombining(false);
+                    }}
+                  >
+                    {saving ? "Combining…" : "Confirm combine"}
+                  </button>
+                  <button type="button" className="btn ghost" onClick={() => setCombining(false)}>Cancel</button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
         <div className="dbody">
           {mismatch && (
@@ -195,6 +307,12 @@ export default function Profile({
                 {left !== null && (
                   <div className="row"><span>Time left</span><span className={`due ${left <= 10 ? "urgent" : ""}`}>{left < 0 ? `${-left}d past end` : `${left} working days`}</span></div>
                 )}
+                {pendingDates.map((p) => (
+                  <div key={p.label} className="row">
+                    <span>{p.label}</span>
+                    <span><span className="mono">{fmt(p.date)}</span> <span className="sub" style={{ fontSize: 12 }}>request {statusOf(p.r)}, differs from the SoT end</span></span>
+                  </div>
+                ))}
                 <div className="row"><span>Manager</span><span>{sot.manager || "—"}</span></div>
                 <div className="row"><span>Approver</span><span>{sot.approver || "—"}</span></div>
               </>

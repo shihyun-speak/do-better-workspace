@@ -2,11 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { DashboardData, RequestEntry, SotEntry } from "@/lib/parsers";
-import { isClosedStatus } from "@/lib/parsers";
+import { hideLinkedDuplicates, isClosedStatus } from "@/lib/parsers";
 import type { StepState } from "@/lib/steps";
 import { REGIONS, inRegion, type Region } from "@/lib/regions";
 import { CHANGED_CHOICE, requestKey, stepsFor } from "@/lib/plans";
-import { canonicalName } from "@/lib/owners";
+import { canonicalName, setCombinedNames } from "@/lib/owners";
 import OpenItems from "./OpenItems";
 import Profile from "./Profile";
 import Roster from "./Roster";
@@ -24,12 +24,14 @@ export default function HubApp({
   stepsError,
   defaultRegion,
   viewerEmail,
+  build,
 }: {
   data: DashboardData;
   initialSteps: StepState;
   stepsError: string | null;
   defaultRegion: Region;
   viewerEmail: string;
+  build: string;
 }) {
   const [data, setData] = useState<DashboardData>(initialData);
   const [view, setView] = useState<View>("open");
@@ -80,6 +82,13 @@ export default function HubApp({
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       if (writes.current.inFlight || writes.current.last >= started) return;
+      // A newer version was deployed (2026-11-26): reload so this tab doesn't
+      // keep running old rules against the Sheet. Old tabs reopened a
+      // finished onboarding after a fix was already live.
+      if (build && body.build && body.build !== build) {
+        window.location.reload();
+        return;
+      }
       setData(body.data);
       setSteps(body.steps);
       setStatusOverrides({});
@@ -110,13 +119,46 @@ export default function HubApp({
     };
   }, []);
 
+  // Profile combines (2026-11-26) ride along with each load; set them before
+  // anything below (or any child) matches names.
+  setCombinedNames(data.aliases);
+  async function combine(op: "combine" | "separate", from: string, into: string): Promise<boolean> {
+    try {
+      const res = await fetch("/api/combine", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ op, from, into }),
+      });
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      setCombinedNames(body.aliases);
+      setData((d) => ({ ...d, aliases: body.aliases }));
+      flash(op === "combine" ? `Combined ${from} into ${into}` : `Separated ${from} from ${into}`);
+      return true;
+    } catch (err) {
+      flash(`Couldn't save: ${err instanceof Error ? err.message : String(err)}`, true);
+      return false;
+    }
+  }
+
   const all = [...data.onboarding, ...data.extension, ...data.offboarding, ...data.rateChange];
   const statusOf = (r: RequestEntry) => statusOverrides[requestKey(r)] ?? r.status;
   const sotStatusOf = (p: SotEntry) => sotOverrides[p.rowIndex] ?? p.rawStatus;
-  const isOpen = (r: RequestEntry) => {
+  // Voided in the SoT = not a real open item (Shihyun, 2026-12-03): hide their
+  // requests from Open items right away, and matchRoster / followRoster also
+  // set those requests to Void in the Sheet ("double void"). Only when every
+  // SoT row for that person says Voided, so a stray duplicate row can't hide
+  // or void a live one.
+  const sotVoided = (name: string) => {
+    const rows = data.sot.filter((x) => canonicalName(x.name) === canonicalName(name));
+    return rows.length > 0 && rows.every((x) => ["voided", "void"].includes(sotStatusOf(x).trim().toLowerCase()));
+  };
+  // Open by the request's own status, ignoring the SoT.
+  const rawOpen = (r: RequestEntry) => {
     const o = statusOverrides[requestKey(r)];
     return o ? !isClosedStatus(r.source, o) : !r.closed;
   };
+  const isOpen = (r: RequestEntry) => !sotVoided(r.name) && rawOpen(r);
 
   // Request status follows the checklist (Shihyun, 2026-11-04): nothing ticked
   // beyond "Form received" = Action Required, anything ticked = Pending. The
@@ -154,8 +196,36 @@ export default function HubApp({
   const matchTried = useRef(new Set<string>());
   async function matchRoster(d: DashboardData, st: StepState) {
     const todo: RequestEntry[] = [];
+    // Double void: everyone Voided on every SoT row gets their still-open
+    // requests set to Void, so the request tabs match the Roster.
+    const toVoid: RequestEntry[] = [];
+    const isVoid = (x: SotEntry) => ["voided", "void"].includes((x.rawStatus || "").trim().toLowerCase());
+    for (const r of [...d.onboarding, ...d.extension, ...d.offboarding, ...d.rateChange]) {
+      if (r.closed || matchTried.current.has(requestKey(r))) continue;
+      const rows = d.sot.filter((q) => canonicalName(q.name) === canonicalName(r.name));
+      if (!rows.length || !rows.every(isVoid)) continue;
+      matchTried.current.add(requestKey(r));
+      toVoid.push(r);
+    }
+    if (toVoid.length) {
+      const voided: string[] = [];
+      for (const r of toVoid) if (await setStatus(r, "Void", true)) voided.push(r.name);
+      const bad = toVoid.length - voided.length;
+      flash(
+        [
+          voided.length ? `Roster says Voided, so marked Void: ${[...new Set(voided)].join(", ")}` : "",
+          bad ? `${bad} request${bad === 1 ? "" : "s"} couldn't be marked Void` : "",
+        ].filter(Boolean).join(". "),
+        bad > 0,
+      );
+    }
     for (const p of d.sot) {
       if ((p.rawStatus || "").trim().toLowerCase() !== "onboarding") continue;
+      // Same person on several SoT rows (a duplicate row, or names linked by
+      // an alias / combine): only act if every one of their rows says
+      // Onboarding. A stray duplicate row must not reopen a finished
+      // onboarding (Wai Lam Chan, 2026-11-26).
+      if (d.sot.some((q) => canonicalName(q.name) === canonicalName(p.name) && (q.rawStatus || "").trim().toLowerCase() !== "onboarding")) continue;
       const mine = d.onboarding
         .filter((r) => canonicalName(r.name) === canonicalName(p.name))
         .sort((a, b) => (b.requestedAt || "").localeCompare(a.requestedAt || ""));
@@ -217,7 +287,12 @@ export default function HubApp({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key, type: r.source, contractor: r.name, step, done }),
       });
-      if (!res.ok) throw new Error((await res.json()).error || `HTTP ${res.status}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
+      if (body.sotSync) {
+        setSotOverrides((o) => ({ ...o, [body.sotSync.rowIndex]: body.sotSync.status }));
+        flash(`${r.name}: SoT status set to Onboarding`);
+      }
       if (step === CHANGED_CHOICE) flash(`${r.name}: ${done ? "scope or rate changed, DocuSign steps added" : "no change, short path"}`);
       if (r.source === "offboarding" && isOpen(r) && allStepsDone(r, next) && sotEndedFor(r.name)) {
         await setStatus(r, "Completed");
@@ -268,7 +343,7 @@ export default function HubApp({
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || `HTTP ${res.status}`);
       setSotOverrides((o) => ({ ...o, [p.rowIndex]: status }));
-      const extra = await followRoster(p.name, status.toLowerCase());
+      const extra = await followRoster(p.name, status.toLowerCase(), p.rowIndex);
       flash(`${p.name}: SoT status set to ${status}${extra}`);
       return true;
     } catch (err) {
@@ -296,9 +371,19 @@ export default function HubApp({
     if (!r || isOpen(r) || !closedAs.includes(statusOf(r).trim().toLowerCase())) return false;
     return setStatus(r, wantedStatus(r, steps[requestKey(r)]), true);
   }
-  async function followRoster(name: string, status: string): Promise<string> {
+  async function followRoster(name: string, status: string, rowIndex?: number): Promise<string> {
     const notes: string[] = [];
-    if (status === "onboarding") {
+    if (status === "voided") {
+      // Double void (12/03): only if their other SoT rows are Voided too.
+      const others = data.sot.filter((q) => q.rowIndex !== rowIndex && canonicalName(q.name) === canonicalName(name));
+      if (others.every((q) => ["voided", "void"].includes(sotStatusOf(q).trim().toLowerCase()))) {
+        const open = all.filter((r) => rawOpen(r) && canonicalName(r.name) === canonicalName(name));
+        let n = 0;
+        for (const r of open) if (await setStatus(r, "Void", true)) n++;
+        if (n) notes.push(`${n === 1 ? "Open request" : `${n} open requests`} marked Void`);
+        if (open.length - n) notes.push(`${open.length - n} couldn't be marked Void`);
+      }
+    } else if (status === "onboarding") {
       if (!openFor(data.onboarding, name).length && (await reopen(latest(data.onboarding, name), ["active", "ended"])))
         notes.push("Onboarding request reopened");
     } else if (status === "active") {
@@ -365,7 +450,7 @@ export default function HubApp({
   const openCount = all.filter((r) => isOpen(r) && inRegion(r.owner, region)).length;
   const NAV: [View, string, string][] = [
     ["open", "Open items", String(openCount)],
-    ["roster", "Roster", String(data.sot.filter((p) => inRegion(p.owner, region) && !["ended", "void", "voided"].includes(sotStatusOf(p).trim().toLowerCase())).length)],
+    ["roster", "Roster", String(hideLinkedDuplicates(data.sot).filter((p) => inRegion(p.owner, region) && !["ended", "void", "voided"].includes(sotStatusOf(p).trim().toLowerCase())).length)],
     ["updates", "What's new", ""],
   ];
 
@@ -476,6 +561,11 @@ export default function HubApp({
           onReopen={async (r) => {
             if (await setStatus(r, wantedStatus(r, steps[requestKey(r)]), true)) flash(`${r.name}: request reopened, it's back in Open items`);
             else flash(`Couldn't reopen ${r.name}'s request. Try again, or change its status in the Sheet.`, true);
+          }}
+          onCombine={async (op, from, into) => {
+            const ok = await combine(op, from, into);
+            if (ok && op === "combine") setProfile(into);
+            return ok;
           }}
           onClose={() => setProfile(null)}
         />

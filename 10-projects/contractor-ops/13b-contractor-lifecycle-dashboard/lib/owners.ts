@@ -190,10 +190,55 @@ const NAME_ALIASES: Record<string, string> = {
   "katya hadjipetkova": "ekaterina hadjipetkova",
   "min oh": "minjin oh",
   "mateo arturo marin": "mateo arturo",
+  "wai lam chan (will)": "wai lam chan",
 };
+
+// Combines made from a profile in Hojicha (2026-11-26). Stored as rows in the
+// POps Automation Log (lib/aliases.ts), never in the contractor Sheet, and
+// pushed in here: on the server before each load, in the browser from the
+// hub payload. variant -> name to keep, both lowercased.
+let combined: Record<string, string> = {};
+export function setCombinedNames(map: Record<string, string> | undefined | null) {
+  combined = map || {};
+}
+
+/** Lowercased match key. NFKC turns full-width text typed on CJK keyboards
+ *  ("Wai Lam Chan（Will）") into plain ASCII, and brackets get one space
+ *  before them, so "Chan(Will)" and "Chan (Will)" match too. */
+export function normName(name: string): string {
+  return name
+    .normalize("NFKC")
+    .replace(/\s*\(\s*/g, " (")
+    .replace(/\s*\)/g, ")")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
 
 export function canonicalName(name: string | undefined | null): string {
   if (!name) return "";
+  let cur = normName(name);
+  // Follow chains (A into B, then B into C) with a guard against loops.
+  for (let i = 0; i < 5; i++) {
+    const next = NAME_ALIASES[cur] || combined[cur];
+    if (!next || next === cur) break;
+    cur = next;
+  }
+  return cur;
+}
+
+/** Name part of a request key (lib/plans.ts requestKey). Frozen to the
+ *  pre-2026-11-26 matching (trim + lowercase + built-in aliases only) so
+ *  checklist ticks saved under a key keep matching after a combine or the
+ *  full-width normalization. Never use this for matching people. */
+export function keyName(name: string | undefined | null): string {
+  if (!name) return "";
   const lower = name.trim().toLowerCase();
   return NAME_ALIASES[lower] || lower;
+}
+
+/** Names combined in Hojicha that resolve to this person (lowercased). */
+export function combinedVariantsOf(name: string): string[] {
+  const key = canonicalName(name);
+  return Object.keys(combined).filter((v) => v !== key && canonicalName(v) === key);
 }

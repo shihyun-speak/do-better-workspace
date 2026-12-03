@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { writeCell, readRange } from "@/lib/sheets";
 import { canonicalName } from "@/lib/owners";
+import { loadCombines } from "@/lib/aliases";
 import { parseDate } from "@/lib/dates";
 import { appendLog } from "@/lib/activityLog";
 import { auth } from "@/auth";
@@ -76,6 +77,7 @@ export async function PATCH(req: Request) {
   }
 
   const { source, rowIndex, name, status } = body;
+  await loadCombines();
   if (!source || !TAB_FOR_SOURCE[source]) {
     return NextResponse.json({ error: "Invalid source" }, { status: 400 });
   }
