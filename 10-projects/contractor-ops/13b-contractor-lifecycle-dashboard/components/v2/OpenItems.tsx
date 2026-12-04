@@ -307,14 +307,58 @@ export default function OpenItems({
   }
 
   // Draft for the onboarding "Speak email & tools set up" step.
+  // Shihyun's Slack format to @Jones IT; Slack always gets the guest note.
+  // Email is a first-initial.lastname guess; check it before sending.
   function setupMessage(r: RequestEntry): string {
-    return `Hi IT team, please set up a Speak email and tool access for this new contractor:\n- Name: ${r.name}\n- New Speak email: [ ]@usespeak.com\n- Start date: ${fmt(r.startDate, true)}\n- Systems: ${toolsText(r.saasTools)}\nThanks!`;
+    const parts = r.name.trim().toLowerCase().split(/\s+/);
+    const email = parts.length > 1 ? `${parts[0][0]}.${parts[parts.length - 1]}` : "[ ]";
+    const tools = (r.saasTools && r.saasTools.toUpperCase() !== "N/A" ? r.saasTools : "")
+      .split(/[,;\n]+/)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map((t) =>
+        /^slack\b/i.test(t)
+          ? "Slack (Please onboard them as a Multi-Channel Guest. Access to designated channels will be requested separately via #helpdesk.)"
+          : t,
+      );
+    const systems = tools.length ? tools.join("\n") : "[none listed on the form]";
+    return `Hey @Jones IT, could you please grant the following tool access to our new contractor by EOD Friday? Thanks!\n\n\nName: ${r.name}\nNew Speak email: ${email}@usespeak.com\n\n\nSystems:\n\n${systems}`;
   }
 
-  // Steps that come with a ready-to-paste IT request.
+  // "June 30th, 2027" for contractor-facing emails.
+  function longDate(iso: string | null): string {
+    const d = parseDate(iso);
+    if (!d) return "[new end date]";
+    const day = d.getUTCDate();
+    const suf = day % 100 >= 11 && day % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][day % 10] || "th";
+    const month = d.toLocaleString("en-US", { month: "long", timeZone: "UTC" });
+    return `${month} ${day}${suf}, ${d.getUTCFullYear()}`;
+  }
+
+  // Draft for the extension "Contractor informed" email (Shihyun's 11/26
+  // template). First name prefers the onboarding form's preferred name.
+  function extensionMessage(r: RequestEntry): string {
+    const onb = data.onboarding.filter((o) => canonicalName(o.name) === canonicalName(r.name));
+    const preferred = onb.length ? onb[onb.length - 1].preferredName?.trim() : "";
+    const first = preferred || r.name.trim().split(/\s+/)[0] || "there";
+    const sender = r.owner === "apac" ? "Shihyun" : "[Your name]";
+    return `Hey ${first},\n\nI wanted to send over a quick update that your contract has been extended to ${longDate(r.newEndDate)}. You should be able to see this reflected in your Deel profile.\n\nPlease let us know if you have any questions!\n\nBest,\n${sender}`;
+  }
+
+  // Draft for the onboarding "Contract + onboarding email sent" step
+  // (Shihyun's 11/26 "Welcome to Speak!" template).
+  function welcomeMessage(r: RequestEntry): string {
+    const first = r.preferredName?.trim() || r.name.trim().split(/\s+/)[0] || "there";
+    const sender = r.owner === "apac" ? "Shihyun" : "[Your name]";
+    return `Hi ${first},\n\nWelcome to Speak! My name is ${sender} and I'm on the People Operations Team. :)\n\nI'll be supporting you through your onboarding process. I've just sent over your consulting agreement via DocuSign. Please review and sign as soon as possible.\nOnce the agreement is signed, I'll follow up with next steps for onboarding, including setting you up in Deel (where you'll manage invoices and receive payments), and invitations to other tools.\n\nPlease feel free to reach out if you have any questions as you review.\n\nBest,\n${sender}`;
+  }
+
+  // Steps that come with a ready-to-paste message.
   const COPY_FOR: Record<string, [string, (r: RequestEntry) => string]> = {
     "offboarding:access": ["IT request", accessMessage],
     "onboarding:setup": ["IT request", setupMessage],
+    "extension:inform": ["Extension email", extensionMessage],
+    "onboarding:contract_sent": ["Welcome email (subject: Welcome to Speak! (Consulting Agreement & Next Steps))", welcomeMessage],
   };
 
   async function copy(text: string, what: string) {

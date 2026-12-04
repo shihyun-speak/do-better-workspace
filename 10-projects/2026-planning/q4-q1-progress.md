@@ -1,7 +1,7 @@
 # Q4 2026 / Q1 2027 Planning: Progress
 
 > Notion is the source of truth: [SH Q4-Q1](https://app.notion.com/p/usespeak/Q4-Q1-400792ec2f10800c8440c9d16342f217) (page id `400792ec2f10800c8440c9d16342f217`, on the **snack** integration, use the snack token, Notion-Version `2026-03-11`). Local OKR draft: [`q4-q1-okr.md`](q4-q1-okr.md). Parked feasibility / tool notes: [`new-tools-feasibility-notes.md`](new-tools-feasibility-notes.md).
-> Last updated: 2026-11-25
+> Last updated: 2026-12-04
 > Stage: **design** (what we aim to do). Feasibility gets explored later.
 
 ## Start here next time
@@ -178,3 +178,5 @@ Caveats: (1) pre-HiBob history may be a single "import" row (Shihyun's own recor
 - **2026-10-28:** Notion: added toggle 'Review and ideas (Oct 28)' under the retention tracker (overall take, watch-outs, name ideas + softer labels, more action plans table, more tools, suggested next, Great Performance list idea)
 - **2026-11-17:** Built the AI Acceleration (WIP) team page in Notion (overview of contractor + Bloop automation, Q4/Q1 bullets, offboarding plans, roadmap toggles with status tables, Not started yet toggle, Roadmap tracker DB grouped by Project). Bloop page nested inside it
 - **2026-11-18:** Contractor lifecycle / DocuSign (13c): switched to form submit -> prefilled DocuSign DRAFT (never sends). Sandbox prototype works for Pay As You Go + Fixed Rate. Blocked on Hemmi: form dropdowns (payment type, rate amount + currency), template wording, DocuSign admin for prod. Offer-letter reuse idea noted. Notion updated: AI Acceleration contractor table row 'Send contract' -> 'Prototype | Contract drafts', tracker row renamed 'Contract drafts (DocuSign)' (In progress) + new Idea row 'Offer letter drafts (DocuSign)'; SH Q4-Q1 'Google Sheet → DocuSign' row -> Prototype with new notes.
+- **2026-11-26:** Hojicha name matching: profile combine (stored in the Automation Log), full-width names, Roster sort, onboarding tick fills blank SoT status, linked duplicate rows hidden, Sheets read-quota fix (one batch read per load), auto-reload of old tabs. Bot PR #29 merged with the same matching. Detail + checks: `../contractor-ops/13b-contractor-lifecycle-dashboard/progress.md` 'Start here'. Notion AI Acceleration tables not updated for this (feature-level polish, no new roadmap step)
+- **2026-12-04:** Hojicha Copy message buttons deployed (`speak-ctr-hojicha-3pxlniitv`): onboarding welcome email, extension 'Contractor informed' email, Jones IT Slack setup request (email guessed as first-initial.lastname). Code in `components/v2/OpenItems.tsx` COPY_FOR; What's new entry added

@@ -7,6 +7,12 @@ export type Update = { date: string; kind: UpdateKind; title: string; body: stri
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-04",
+    kind: "New",
+    title: "Copy-ready emails and IT request",
+    body: "Three steps now have a Copy message button. Onboarding \"Contract + onboarding email sent\" copies the Welcome to Speak email (the subject shows when you copy). Extension \"Contractor informed\" copies the extension email with the new end date filled in. Onboarding \"Speak email & tools set up\" copies the Slack request for Jones IT, with each tool on its own line and the Multi-Channel Guest note for Slack. Emails use the preferred name when the form has one. The Speak email is a guess (first initial, dot, last name), so check it before sending. US + RoW drafts sign off as [Your name].",
+  },
+  {
     date: "2026-12-03",
     kind: "Changed",
     title: "Voided contractors leave Open items",
